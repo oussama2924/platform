@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ArticleState {
+  DRAFT
+  SUBMITTED_TO_RC
+  RC_REVIEW
+  SENT_BACK_TO_REDACTEUR
+  SUBMITTED_TO_CVC
+  CVC_REVIEW
+  READY_TO_BROADCAST
+  BROADCASTED
+  ARCHIVED
+}
+
+model aps2024_roles {
+  id_role     Int     @id @default(autoincrement())
+  name        String  @unique @db.VarChar(30)
+  description String?
+  created_by  String
+  created_date   DateTime  @default(now()) @db.Timestamptz(3)
+  modified_by    String?
+  modified_date  DateTime? @db.Timestamptz(3)
+  unchangeable   Boolean   @default(false)
+  users       aps2024_users[]
+
+  @@map("aps2024_roles")
+}
+
+model aps2024_users {
+  id_user          Int      @id @default(autoincrement())
+  first_name       String?
+  last_name        String?
+  username         String   @unique @db.VarChar(30)
+  post             String?
+  email            String   @unique @db.VarChar(100)
+  password         String   @db.VarChar(60)
+  state            Int      @default(1) @db.SmallInt
+  register_date    DateTime @default(now()) @db.Timestamptz(3)
+  blocked_date     DateTime? @db.Timestamptz(3)
+  desactivate_date DateTime? @db.Timestamptz(3)
+  otpkey           Int?
+  otpTime          DateTime? @db.Timestamptz(3)
+  login_attempts   Int      @default(0)
+  deactivated_by   String?
+  modified_by      String?
+  modified_date    DateTime? @db.Timestamptz(3)
+  register_by      String
+  unblocked_by     String?
+  unblocked_date   DateTime? @db.Timestamptz(3)
+  activate_by      String?
+  activate_date    DateTime? @db.Timestamptz(3)
+  lastvisit_date   DateTime? @db.Timestamptz(3)
+  block_code       Int?
+  sessions         aps2024_sessions[]
+  // Single role per user
+  current_role_id  Int
+  current_role     aps2024_roles @relation(fields: [current_role_id], references: [id_role])
+  // topic assignment
+  user_topic_assignment aps2024_user_topic_assignment?
+
+  // back-relations
+  articles_created  aps2024_articles[]           @relation("article_creator")
+  articles_assigned aps2024_articles[]           @relation("article_assigned_to")
+  versions_changed  aps2024_article_versions[]   @relation("article_version_changed_by")
+  flow_logs         aps2024_article_flow_logs[]  @relation("flow_performer")
+  broadcasts_made   aps2024_broadcasts[]         @relation("broadcast_user")
+  audit_logs        aps2024_audit_logs[]         @relation("audit_user")
+  topic_assignments_authored aps2024_user_topic_assignment[] @relation("assigned_by_user")
+  edit_locks        aps2024_edit_locks[]         @relation("edit_lock_user")
+
+  @@map("aps2024_users")
+}
+
+model aps2024_sessions {
+  id_session   BigInt   @id @default(autoincrement())
+  id_user      Int
+  adresse_ip   String   @db.VarChar(100)
+  is_active    Boolean
+  login_date   DateTime @default(now()) @db.Timestamptz(3)
+  logout_date  DateTime? @db.Timestamptz(3)
+  user         aps2024_users @relation(fields: [id_user], references: [id_user], onDelete: NoAction, onUpdate: NoAction, map: "aps2024_sessions_id_user_foreign")
+
+  @@unique([id_session, id_user, is_active])
+  @@map("aps2024_sessions")
+}
+
+model aps2024_topics {
+  id_topic    Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  description String?
+  articles    aps2024_articles[]
+  user_assignments aps2024_user_topic_assignment[]
+  @@map("aps2024_topics")
+}
+
+model aps2024_categories {
+  id_category Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  description String?
+  articleCategories aps2024_article_categories[]
+  @@map("aps2024_categories")
+}
+
+model aps2024_article_categories {
+  id_article  Int
+  id_category Int
+  article     aps2024_articles  @relation(fields: [id_article], references: [id_article], onDelete: Cascade)
+  category    aps2024_categories @relation(fields: [id_category], references: [id_category], onDelete: Cascade)
+
+  @@id([id_article, id_category])
+  @@map("aps2024_article_categories")
+}
+
+model aps2024_articles {
+  id_article       Int        @id @default(autoincrement())
+  title            String     @db.VarChar(500)
+  slug             String     @unique @db.VarChar(600)
+  content          String
+  summary          String?
+  id_topic         Int
+  topic            aps2024_topics @relation(fields: [id_topic], references: [id_topic])
+  state            ArticleState   @default(DRAFT)
+  created_by_id    Int
+  created_by       aps2024_users  @relation("article_creator", fields: [created_by_id], references: [id_user])
+  assigned_to_id   Int?
+  assigned_to      aps2024_users? @relation("article_assigned_to", fields: [assigned_to_id], references: [id_user])
+  created_at       DateTime @default(now()) @db.Timestamptz(3)
+  updated_at       DateTime @updatedAt @db.Timestamptz(3)
+  published_at     DateTime? @db.Timestamptz(3)
+  label            String?   @db.VarChar(50)
+  is_broadcasted   Boolean   @default(false)
+  versions         aps2024_article_versions[]
+  flow_logs        aps2024_article_flow_logs[]
+  categories       aps2024_article_categories[]
+  edit_lock_token  String?   @db.VarChar(100)
+  edit_lock_until  DateTime? @db.Timestamptz(3)
+  broadcasts       aps2024_broadcasts[]          @relation("article_broadcast")
+  edit_lock        aps2024_edit_locks?           @relation("article_edit_lock")
+
+  @@index([id_topic])
+  @@map("aps2024_articles")
+}
+
+model aps2024_article_versions {
+  id_version      BigInt   @id @default(autoincrement())
+  id_article      Int
+  version_number  Int
+  title           String   @db.VarChar(500)
+  slug            String   @db.VarChar(600)
+  content         String
+  summary         String?
+  changed_by_id   Int
+  changed_by      aps2024_users @relation("article_version_changed_by", fields: [changed_by_id], references: [id_user])
+  change_note     String?
+  created_at      DateTime @default(now()) @db.Timestamptz(3)
+  article         aps2024_articles @relation(fields: [id_article], references: [id_article], onDelete: Cascade)
+
+  @@index([id_article, version_number])
+  @@map("aps2024_article_versions")
+}
+
+model aps2024_article_flow_logs {
+  id_flow        BigInt   @id @default(autoincrement())
+  id_article     Int
+  from_state     ArticleState
+  to_state       ArticleState
+  performed_by   Int
+  performed_at   DateTime @default(now()) @db.Timestamptz(3)
+  comment        String?
+  related_version BigInt?
+  user           aps2024_users @relation("flow_performer", fields: [performed_by], references: [id_user])
+  article        aps2024_articles @relation(fields: [id_article], references: [id_article], onDelete: Cascade)
+
+  @@index([id_article, performed_at])
+  @@map("aps2024_article_flow_logs")
+}
+
+model aps2024_broadcasts {
+  id_broadcast   BigInt   @id @default(autoincrement())
+  id_article     Int
+  label          String   @db.VarChar(50)
+  broadcasted_by Int
+  broadcasted_at DateTime @default(now()) @db.Timestamptz(3)
+  medium         String?
+  article        aps2024_articles @relation("article_broadcast", fields: [id_article], references: [id_article], onDelete: Cascade)
+  user           aps2024_users @relation("broadcast_user", fields: [broadcasted_by], references: [id_user])
+  @@map("aps2024_broadcasts")
+}
+
+model aps2024_daily_label_counter {
+  date    DateTime @id @db.Date
+  counter Int      @default(0)
+  @@map("aps2024_daily_label_counter")
+}
+
+model aps2024_audit_logs {
+  id_log      BigInt   @id @default(autoincrement())
+  user_id     Int?
+  action      String   @db.VarChar(200)
+  object_type String?  @db.VarChar(100)
+  object_id   String?  @db.VarChar(100)
+  details     String?
+  created_at  DateTime @default(now()) @db.Timestamptz(3)
+  ip_address  String?  @db.VarChar(100)
+  user        aps2024_users? @relation("audit_user", fields: [user_id], references: [id_user])
+  @@index([user_id, created_at])
+  @@map("aps2024_audit_logs")
+}
+
+model aps2024_user_topic_assignment {
+  id_assignment Int @id @default(autoincrement())
+  id_user       Int @unique
+  id_topic      Int
+  assigned_by   Int
+  assigned_at   DateTime @default(now()) @db.Timestamptz(3)
+  user          aps2024_users  @relation(fields: [id_user], references: [id_user])
+  topic         aps2024_topics @relation(fields: [id_topic], references: [id_topic])
+  assigned_by_user aps2024_users @relation("assigned_by_user", fields: [assigned_by], references: [id_user])
+  @@map("aps2024_user_topic_assignment")
+}
+
+model aps2024_edit_locks {
+  id_lock      BigInt   @id @default(autoincrement())
+  id_article   Int      @unique
+  locked_by    Int
+  lock_token   String
+  locked_until DateTime
+  created_at   DateTime @default(now()) @db.Timestamptz(3)
+  user         aps2024_users @relation("edit_lock_user", fields: [locked_by], references: [id_user])
+  article      aps2024_articles @relation("article_edit_lock", fields: [id_article], references: [id_article])
+  @@map("aps2024_edit_locks")
+}
